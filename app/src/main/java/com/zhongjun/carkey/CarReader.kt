@@ -49,6 +49,7 @@ data class CarSample(
 
         return "D:speed=${f(speedKmh)},power=${f(powerKw)},gear=${i(gear)}," +
             "doors=$doors,trunk=${if (trunk == 1) 1 else 0},lights=$lights," +
+            "turn=${turn ?: 0}," +
             "soc=-,v12=${f(volt12)}"
     }
 }

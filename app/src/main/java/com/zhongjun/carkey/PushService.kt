@@ -56,6 +56,7 @@ class PushService : Service() {
 
     private var listenerGranted = false
     private var lastMusic = ""
+    private var lastTurn = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -96,10 +97,23 @@ class PushService : Service() {
 
                 val s = reader.sample()
                 reader.debugTick()
+                /* 转向灯原始值每次变化都记一笔：实车打左/右/双闪各一次，
+                   日志里就能对上 0~4 到底哪个是哪个 */
+                val tv = s.turn ?: -1
+                if (tv != lastTurn) {
+                    lastTurn = tv
+                    Logs.w("turn", "raw=$tv")
+                }
                 dataLine = s.toLine()
                 ble.send(dataLine)
 
                 val m = media.read()
+                if (m == null && lastMusic.isNotEmpty()) {
+                    /* 媒体会话没了 = 停播：发一次 playing=0，屏幕上的音符才会消失 */
+                    ble.send("M:playing=0")
+                    lastMusic = ""
+                    mediaLine = ""
+                }
                 if (m != null) {
                     /* 音乐信息只在变化时发：每秒三条 BLE 写会把链路挤爆 */
                     val ml = "M:playing=${if (m.playing) 1 else 0},pos=${m.posSec}," +
