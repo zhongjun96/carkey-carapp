@@ -1,0 +1,15 @@
+# 构建产物
+.gradle/
+build/
+app/build/
+
+# 本机配置
+local.properties
+*.iml
+.idea/
+
+# 打包出来的 APK（用 Release 页面发）
+*.apk
+
+# 上报 token（本地生成，不进仓库）
+app/src/main/res/values/secrets.xml
