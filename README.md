@@ -145,3 +145,10 @@ gradle assembleDebug
   以日志里第一轮原始 parcel 为准再校准；
 - 前备箱（`frunk`）字段已预留，尚未接 fid；
 - 只读车况，不含任何控车指令。
+
+## 鸣谢
+
+- **[BYDMate](https://github.com/AndyShaman/BYDMate)** —— 车机本机 ADB 客户端
+  （`AdbProtocolClient` / `AdbKeyStore`）、`service call autoservice` 的 dev/fid 表、
+  以及「多广播 + 电池优化系统弹窗」的自启动做法，都来自这个项目。
+  没有它，这部分要重新啃一遍车机的 ADB 与 fid 映射。
