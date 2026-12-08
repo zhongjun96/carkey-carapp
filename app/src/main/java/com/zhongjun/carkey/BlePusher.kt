@@ -50,6 +50,8 @@ class BlePusher(
     private var wantMac: String? = null
     private var closed = false
     private var writeBusy = false
+    private var writeSentMs = 0L
+    private var lastDLogMs = 0L
 
     /** 服务和特征都拿到了，可以发数据 */
     @Volatile var isReady = false
@@ -82,7 +84,17 @@ class BlePusher(
         if (chr == null) return
         val bytes = encode(line)
         if (bytes.isEmpty()) return
-        if (line.startsWith("D:")) Logs.w("send", line)
+        if (line.startsWith("D:")) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (nowMs - lastDLogMs >= 1000) {
+                lastDLogMs = nowMs
+                Logs.w("send", line)
+            }
+            /* 车况是“最新值优先”：队列里旧的 D 全部作废。
+               链路慢的时候（连接间隔大/写等待），排队会把画面拖后好几秒，
+               丢掉旧的只留最新一帧，延迟就固定在一个连接间隔内。 */
+            queue.removeAll { it.startsWith("D:") }
+        }
         if (queue.size >= 8) queue.removeFirst()
         queue.addLast(String(bytes, GBK))
         pump()
@@ -105,6 +117,7 @@ class BlePusher(
         val line = queue.removeFirstOrNull() ?: return
         val bytes = line.toByteArray(GBK)
         writeBusy = true
+        writeSentMs = android.os.SystemClock.elapsedRealtime()
         c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         c.value = bytes
         if (!g.writeCharacteristic(c)) {
@@ -193,6 +206,8 @@ class BlePusher(
             status: Int,
         ) {
             if (status != 0) Logs.w("ble", "write status=$status")
+            val dt = android.os.SystemClock.elapsedRealtime() - writeSentMs
+            if (dt > 800) Logs.w("ble", "write took ${dt}ms")
             writeBusy = false
             pump()
         }

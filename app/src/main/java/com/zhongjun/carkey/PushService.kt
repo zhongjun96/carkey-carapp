@@ -43,6 +43,10 @@ class PushService : Service() {
         @Volatile var mediaLine: String = ""
             private set
 
+        /** 给「内置更新」用的 ADB 会话（服务活着才有） */
+        @Volatile internal var adb: com.zhongjun.carkey.adb.AdbProtocolClient? = null
+            private set
+
         fun start(ctx: Context) {
             val i = Intent(ctx, PushService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
@@ -64,6 +68,7 @@ class PushService : Service() {
         Logs.init(this)
         Logs.w("app", "service onCreate, log=${Logs.path()}")
         reader = CarReader(this)
+        adb = reader.client()
         media = MediaReader(this)
         ble = BlePusher(this) { s -> state = s; updateNotification(s) }
         startForeground(NOTI_ID, notification("准备中…"))
@@ -132,12 +137,13 @@ class PushService : Service() {
                         if (m.artist.isNotBlank()) append(" — ").append(m.artist)
                     }
                 }
-                val want = if (ble.isReady) "推送中（1 Hz）" else "等待 CarKey 连接"
+                val want = if (ble.isReady) "推送中（约 4 Hz）" else "等待 CarKey 连接"
                 if (state != want) {
                     state = want
                     updateNotification(state)
                 }
-                delay(1000)
+                /* 车机端长电、不心疼功耗：一轮 ≈ 160ms 采样 + 60ms 间隔 ≈ 4~5 Hz */
+                delay(60)
             } catch (e: Exception) {
                 Logs.w("app", "loop exception: ${e.message}")
                 state = "异常：${e.message}"
@@ -203,6 +209,7 @@ class PushService : Service() {
 
     override fun onDestroy() {
         Logs.w("app", "service onDestroy")
+        adb = null
         scope.cancel()
         runCatching { ble.stop() }
         runCatching { reader.disconnect() }

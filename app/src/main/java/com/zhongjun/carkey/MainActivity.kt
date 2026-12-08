@@ -23,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -39,7 +40,10 @@ class MainActivity : Activity() {
     private lateinit var dataView: TextView
     private lateinit var mediaView: TextView
     private lateinit var uploadStatus: TextView
+    private lateinit var versionView: TextView
     private lateinit var list: ListView
+    private lateinit var listWrap: FrameLayout
+    private lateinit var emptyHint: TextView
     private lateinit var scanBtn: Button
     private lateinit var uploadBtn: Button
     private lateinit var autoBtn: Button
@@ -53,6 +57,9 @@ class MainActivity : Activity() {
         Logs.init(this)
         Logs.w("app", "MainActivity onCreate")
         setContentView(buildUi())
+        val dm = resources.displayMetrics
+        Logs.w("ui", "orient=${resources.configuration.orientation} ${dm.widthPixels}x${dm.heightPixels} " +
+            "land=${land()} density=${dm.density}")
         requestPerms()
 
         /* 之前选过 CarKey 就直接把服务拉起来（开机自启也是这条路） */
@@ -147,6 +154,15 @@ class MainActivity : Activity() {
         }
         controls.addView(uploadStatus)
 
+        versionView = TextView(this).apply {
+            text = "版本 ${Updater.versionText(this@MainActivity)} · 检查更新"
+            setTextColor(Color.parseColor("#8A94A6"))
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener { checkUpdate() }
+        }
+        controls.addView(versionView)
+
         dataView = TextView(this).apply {
             setTextColor(Color.parseColor("#6B7280"))
             textSize = 11f
@@ -179,13 +195,32 @@ class MainActivity : Activity() {
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
         list.adapter = adapter
 
+        emptyHint = TextView(this).apply {
+            text = "还没有扫描到设备\n点「扫描 CarKey」"
+            setTextColor(Color.parseColor("#555B65"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            visibility = View.VISIBLE
+        }
+        listWrap = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#111318"))
+            addView(list, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(emptyHint, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+
         if (horizontal) {
+            val divider = View(this).apply {
+                setBackgroundColor(Color.parseColor("#23262C"))
+            }
             root.addView(controls, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            root.addView(list, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f))
+            root.addView(divider, LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
+            root.addView(listWrap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f))
         } else {
             root.addView(controls, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            root.addView(list, LinearLayout.LayoutParams(
+            root.addView(listWrap, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         return root
@@ -233,6 +268,55 @@ class MainActivity : Activity() {
             )
         }
         Toast.makeText(this, "请在系统设置里把「CarKey 车机端」设为允许自启动/后台运行", Toast.LENGTH_LONG).show()
+    }
+
+    /** 手动「检查更新」→ 有新版弹确认 → 手动「安装」 */
+    private fun checkUpdate() {
+        versionView.text = "正在检查…"
+        Updater.check { info, err ->
+            runOnUiThread {
+                versionView.text = "版本 ${Updater.versionText(this)} · 检查更新"
+                if (info == null) {
+                    versionView.text = "检查失败：$err · 再试一次"
+                    return@runOnUiThread
+                }
+                val me = packageManager.getPackageInfo(packageName, 0).versionCode
+                if (info.versionCode <= me) {
+                    versionView.text = "已是最新（${Updater.versionText(this)}）"
+                    return@runOnUiThread
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("发现新版本 v${info.versionName}")
+                    .setMessage(info.notes.ifBlank { "（无更新说明）" })
+                    .setPositiveButton("安装") { _, _ -> startInstall(info) }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun startInstall(info: Updater.Info) {
+        versionView.text = "下载中 0%…"
+        Updater.download(this, info, { pct ->
+            runOnUiThread { versionView.text = "下载中 $pct%…" }
+        }) { file, err ->
+            runOnUiThread {
+                if (file == null) {
+                    versionView.text = "下载失败：$err"
+                    return@runOnUiThread
+                }
+                if (Updater.installSilently(file)) {
+                    versionView.text = "安装中，完成后会自动重启…"
+                } else {
+                    versionView.text = "ADB 未连接，无法自动安装"
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("请手动安装")
+                        .setMessage("ADB 没连上，没法静默安装。\n\n用浏览器打开下面的地址下载安装：\n${info.url}")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun doUpload() {
@@ -283,6 +367,7 @@ class MainActivity : Activity() {
         }
         found.clear()
         adapter?.notifyDataSetChanged()
+        emptyHint.visibility = View.VISIBLE
         scanning = true
         scanBtn.text = "停止扫描"
         status.text = "扫描中…"
@@ -312,6 +397,7 @@ class MainActivity : Activity() {
                 adapter?.clear()
                 adapter?.addAll(items)
                 adapter?.notifyDataSetChanged()
+                emptyHint.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
                 status.text = "找到 ${found.size} 个，点一下选中"
             }
         }
