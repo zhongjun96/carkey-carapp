@@ -143,7 +143,7 @@ class PushService : Service() {
                 ble.send(dataLine)
 
                 for (e in events(s)) {
-                    ble.send("E:$e")
+                    ble.send("X:$e")
                     Logs.w("pet", "event=$e power=${s.powerKw} speed=${s.speedKmh} gear=${s.gear}")
                 }
 
