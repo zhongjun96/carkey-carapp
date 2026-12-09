@@ -32,6 +32,17 @@ class MediaWatcher : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = true
         Log.i(TAG, "listener connected")
+        /* 通知使用权是「系统绑定」的服务：开机会被系统连上，
+           不受厂商自启动开关限制 —— 用这个时机把推送服务拉起来。 */
+        Logs.init(this)
+        Logs.w("boot", "media listener connected")
+        val mac = getSharedPreferences(PushService.PREFS, MODE_PRIVATE)
+            .getString(PushService.KEY_MAC, null)
+        if (!mac.isNullOrBlank()) {
+            Logs.w("boot", "listener -> start service")
+            runCatching { PushService.start(this) }
+        }
+        KeepAlive.schedule(this)
     }
 
     override fun onListenerDisconnected() {

@@ -62,6 +62,34 @@ class PushService : Service() {
     private var lastMusic = ""
     private var lastTurn = -1
 
+    /** 给萌宠表情用的 0.5s 差分历史（App 算阈值，固件只收 E: 代码） */
+    private data class Snap(val t: Long, val p: Float, val s: Float)
+    private val hist = ArrayDeque<Snap>()
+    private var lastAccelAt = 0L
+    private var lastBrakeAt = 0L
+
+    private fun events(s: CarSample): List<Int> {
+        val p = s.powerKw ?: return emptyList()
+        val v = s.speedKmh ?: return emptyList()
+        val now = android.os.SystemClock.elapsedRealtime()
+        hist.addLast(Snap(now, p, v))
+        while (hist.isNotEmpty() && now - hist.first().t > 1200) hist.removeFirst()
+        val ref = hist.firstOrNull { now - it.t >= 400 } ?: return emptyList()
+        val dp = p - ref.p
+        val ds = v - ref.s
+        val drive = s.gear == 4 && v > 5f     /* 4 = D */
+        val out = ArrayList<Int>(2)
+        if (drive && dp >= 25f && now - lastAccelAt > 2200) {
+            out.add(16)
+            lastAccelAt = now
+        }
+        if (drive && (dp <= -25f || (ds <= -8f && ref.s > 10f)) && now - lastBrakeAt > 1800) {
+            out.add(17)
+            lastBrakeAt = now
+        }
+        return out
+    }
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -75,6 +103,8 @@ class PushService : Service() {
         val mac = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_MAC, null)
         state = if (mac.isNullOrBlank()) "未选择 CarKey" else "连接 $mac …"
         ble.start(mac)
+        KeepAlive.schedule(this)
+        Diag.runOnce(this, reader.client())
         scope.launch { loop() }
     }
 
@@ -111,6 +141,11 @@ class PushService : Service() {
                 }
                 dataLine = s.toLine()
                 ble.send(dataLine)
+
+                for (e in events(s)) {
+                    ble.send("E:$e")
+                    Logs.w("pet", "event=$e power=${s.powerKw} speed=${s.speedKmh} gear=${s.gear}")
+                }
 
                 val m = media.read()
                 if (m == null && lastMusic.isNotEmpty()) {
