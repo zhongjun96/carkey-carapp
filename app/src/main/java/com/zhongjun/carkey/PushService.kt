@@ -36,6 +36,10 @@ class PushService : Service() {
         /** 连接状态（只在变化时更新，不跟着每秒数据跳） */
         @Volatile var state: String = "未启动"
             private set
+
+        /** 服务进程是否活着。看护闹钟/开机广播用它判断要不要补拉。 */
+        @Volatile var alive: Boolean = false
+            private set
         /** 最近一帧车况（界面单独一行显示） */
         @Volatile var dataLine: String = ""
             private set
@@ -103,7 +107,9 @@ class PushService : Service() {
         val mac = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_MAC, null)
         state = if (mac.isNullOrBlank()) "未选择 CarKey" else "连接 $mac …"
         ble.start(mac)
+        alive = true
         KeepAlive.schedule(this)
+        KeepAlarm.schedule(this)
         Diag.runOnce(this, reader.client())
         scope.launch { loop() }
     }
@@ -240,9 +246,14 @@ class PushService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        alive = true
+        KeepAlarm.schedule(this)      /* 服务每次被拉起都把 60 秒看护链续上 */
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        alive = false
         Logs.w("app", "service onDestroy")
         adb = null
         scope.cancel()
