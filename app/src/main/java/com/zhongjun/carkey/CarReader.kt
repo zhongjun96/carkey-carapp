@@ -25,6 +25,8 @@ data class CarSample(
     val drl: Int? = null,
     val lightHigh: Int? = null,
     val turn: Int? = null,
+    /* 主驾门锁：1=解锁 2=上锁（BYDMate Ota.OTA_LF_DOOR_LOCK），其它=未知 */
+    val lockFL: Int? = null,
     val batteryKwh: Float? = null,
     val volt12: Float? = null,
 ) {
@@ -36,6 +38,7 @@ data class CarSample(
     fun toLine(): String {
         fun f(v: Float?) = v?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "-"
         fun i(v: Int?) = v?.toString() ?: "-"
+        fun lock(v: Int?) = if (v == 1 || v == 2) v.toString() else "-"
 
         var doors = 0
         if (doorFl == 1) doors = doors or 1
@@ -51,7 +54,7 @@ data class CarSample(
         return "D:speed=${f(speedKmh)},power=${f(powerKw)},gear=${i(gear)}," +
             "doors=$doors,trunk=${if (trunk == 1 || trunk == 3) 1 else 0}," +
             "frunk=${if (frunk == 1 || frunk == 3) 1 else 0},lights=$lights," +
-            "turn=${turn ?: 0}," +
+            "turn=${turn ?: 0},lock=${lock(lockFL)}," +
             "soc=-,v12=${f(volt12)}"
     }
 }
@@ -96,6 +99,7 @@ class CarReader(context: Context) {
     private var dDrl: Int? = null
     private var dLightHigh: Int? = null
     private var dTurn: Int? = null
+    private var dLock: Int? = null
     private var dSoc: Float? = null
     private var dV12: Float? = null
 
@@ -110,9 +114,10 @@ class CarReader(context: Context) {
             6 -> dLightLow = i(1004, 950009866)
             7 -> dDrl = i(1004, 1231040528)
             8 -> dV12 = f(1001, 1128267816)
+            9 -> dLock = i(1032, 1081081864)
             else -> dSoc = f(1005, 882901008)
         }
-        slowIdx = (slowIdx + 1) % 10
+        slowIdx = (slowIdx + 1) % 11
     }
 
     fun sample(): CarSample {
@@ -133,6 +138,7 @@ class CarReader(context: Context) {
             trunk = dTrunk,
             frunk = dFrunk,
             lightLow = dLightLow, drl = dDrl, lightHigh = high, turn = turn,
+            lockFL = dLock,
             batteryKwh = dSoc, volt12 = dV12,
         )
     }
