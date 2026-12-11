@@ -7,6 +7,8 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -134,9 +136,14 @@ class MainActivity : Activity() {
             text = "自启动设置"
             setOnClickListener { openAutoStartSettings() }
         }
+        val plusBtn = Button(this).apply {
+            text = "DiLink+ 启动"
+            setOnClickListener { copyDiplusCommand() }
+        }
         btnRow.addView(scanBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(uploadBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(autoBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(plusBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(btnRow)
 
         status = TextView(this).apply {
@@ -242,21 +249,32 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 打开系统的「应用自启动」管理页；找不到就退到本应用详情页 */
+    /**
+     * 打开 DiLink 的「禁止自启动」黑名单页（BYDMate 同款组件）。
+     *
+     * com.byd.appstartmanagement/com.byd.appstartmanagement.frame.AppStartManagement
+     * 这是黑名单：列表里开关是 OFF = 允许自启动，ON = 禁止。
+     */
     private fun openAutoStartSettings() {
         val candidates = listOf(
+            "com.byd.appstartmanagement/com.byd.appstartmanagement.frame.AppStartManagement",
             "com.byd.setting/com.byd.setting.autostart.AutoStartActivity",
             "com.byd.settings/com.byd.settings.autostart.AutoStartActivity",
             "com.byd.setting/com.byd.setting.app.AutoStartActivity",
             "com.android.settings/com.android.settings.Settings\$ManageApplicationsActivity",
         )
         for (c in candidates) {
-            val i = Intent()
+            val i = Intent(Intent.ACTION_MAIN)
             val parts = c.split("/")
             i.component = android.content.ComponentName(parts[0], parts[1])
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { startActivity(i) }.isSuccess) {
                 Logs.w("app", "opened autostart page: $c")
+                Toast.makeText(
+                    this,
+                    "列表里找到「CarKey 车机端」，开关要关掉（OFF=允许自启动，这是禁止启动黑名单）",
+                    Toast.LENGTH_LONG
+                ).show()
                 return
             }
         }
@@ -267,7 +285,24 @@ class MainActivity : Activity() {
                     Uri.parse("package:$packageName"))
             )
         }
-        Toast.makeText(this, "请在系统设置里把「CarKey 车机端」设为允许自启动/后台运行", Toast.LENGTH_LONG).show()
+        Toast.makeText(
+            this,
+            "没找到 DiLink 自启页。请用「DiLink+ 启动」复制命令，加到 DiLink+ → Predefined → Startup tasks",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    /** BYDMate 同款兜底：把 DiLink+ 启动命令复制到剪贴板。 */
+    private fun copyDiplusCommand() {
+        val cmd = "打开应用$packageName"
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("carkey-start", cmd))
+        Logs.w("app", "diplus command copied: $cmd")
+        Toast.makeText(
+            this,
+            "已复制：$cmd\n去 DiLink+ → Predefined → Startup tasks 添加",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     /** 手动「检查更新」→ 有新版弹确认 → 手动「安装」 */
