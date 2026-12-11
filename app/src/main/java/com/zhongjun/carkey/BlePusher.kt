@@ -1,6 +1,7 @@
 package com.zhongjun.carkey
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
@@ -52,6 +53,7 @@ class BlePusher(
     private var writeBusy = false
     private var writeSentMs = 0L
     private var lastDLogMs = 0L
+    private var bondAsked = false
 
     /** 服务和特征都拿到了，可以发数据 */
     @Volatile var isReady = false
@@ -81,7 +83,7 @@ class BlePusher(
 
     /** 入队一行；编码 GBK 并按 180 字节截断（不切断汉字） */
     fun send(line: String) {
-        if (chr == null) return
+        if (chr == null || !isReady) return
         val bytes = encode(line)
         if (bytes.isEmpty()) return
         if (line.startsWith("D:")) {
@@ -169,6 +171,34 @@ class BlePusher(
         }
     }
 
+    /** 官方车机端同款：探测到未加密就 createBond，12 秒后无论结果都恢复上报。 */
+    private fun requestBond(g: BluetoothGatt) {
+        if (bondAsked) return
+        bondAsked = true
+        val d = g.device
+        if (d == null) {
+            isReady = true
+            return
+        }
+        if (d.bondState == BluetoothDevice.BOND_BONDED) {
+            isReady = true
+            onState("就绪（已配对）")
+            return
+        }
+        onState("等待配对：在 CarKey 屏上点允许…")
+        val ok = runCatching { d.createBond() }.getOrDefault(false)
+        Logs.w("ble", "createBond=$ok state=${d.bondState}")
+        main.postDelayed({
+            if (!isReady) {
+                isReady = true
+                onState(
+                    if (d.bondState == BluetoothDevice.BOND_BONDED) "就绪（配对成功）"
+                    else "就绪（配对未确认）"
+                )
+            }
+        }, 12000L)
+    }
+
     private val cb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             Logs.w("ble", "conn state=$newState status=$status")
@@ -177,6 +207,7 @@ class BlePusher(
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 isReady = false
+                bondAsked = false
                 chr = null
                 writeBusy = false
                 queue.clear()
@@ -195,9 +226,30 @@ class BlePusher(
                 return
             }
             chr = c
-            isReady = true
+            isReady = false
             runCatching { g.requestMtu(247) }
-            onState("就绪（${wantMac}）")
+            /* 和官方车机端一样：先读一次配置特征探测链路是否已加密。
+               读到空 = 未加密 → 发起 BLE 配对；读得到 = 已授权 → 直接就绪。 */
+            onState("已连接，检查授权…")
+            val asked = runCatching { g.readCharacteristic(c) }.getOrDefault(false)
+            if (!asked) requestBond(g)
+        }
+
+        override fun onCharacteristicRead(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            val v = runCatching { c.value }.getOrNull()
+            if (status == 0 && v != null && v.isNotEmpty()) {
+                isReady = true
+                Logs.w("ble", "config read ok len=${v.size} -> encrypted")
+                onState("就绪（已加密）")
+                runCatching { g.requestMtu(247) }
+            } else {
+                Logs.w("ble", "config read empty status=$status -> bond")
+                requestBond(g)
+            }
         }
 
         override fun onCharacteristicWrite(

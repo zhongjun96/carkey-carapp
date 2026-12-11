@@ -8,8 +8,8 @@ android {
         applicationId "com.zhongjun.carkey"
         minSdkVersion 26
         targetSdkVersion 30
-        versionCode 26
-        versionName "0.3.11"
+        versionCode 27
+        versionName "0.3.12"
     }
     buildTypes {
         release { minifyEnabled false }
