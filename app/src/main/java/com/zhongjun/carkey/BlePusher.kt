@@ -127,11 +127,23 @@ class BlePusher(
         val bytes = line.toByteArray(GBK)
         writeBusy = true
         writeSentMs = android.os.SystemClock.elapsedRealtime()
-        c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        /* 车况/音乐一律无响应写：设备端只要收到回调即可，不需要 GATT 回执。
+           以前用 WRITE_TYPE_DEFAULT，ESP32 偶尔 5 秒不回执，安卓就按链路超时
+           断开（write status=133 / conn state=0 status=8），表现就是每半分钟
+           重连一次、等十几秒。 */
+        c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         c.value = bytes
         if (!g.writeCharacteristic(c)) {
             writeBusy = false
             Logs.w("ble", "writeCharacteristic=false len=${bytes.size}")
+        } else {
+            /* 个别机型无响应写不回 onCharacteristicWrite，200ms 兜底放行 */
+            main.postDelayed({
+                if (writeBusy && android.os.SystemClock.elapsedRealtime() - writeSentMs >= 200) {
+                    writeBusy = false
+                    pump()
+                }
+            }, 250L)
         }
     }
 
