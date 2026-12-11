@@ -126,6 +126,8 @@ class PushService : Service() {
                         Logs.w("adb", "connect failed")
                         state = "ADB 连不上：确认车机开发者选项里 5555 已开"
                         updateNotification(state)
+                        /* ADB 不在也要发占位 D:：保持屏幕亮、别让 ESP32 把这条链路踢掉 */
+                        ble.send(BlePusher.HELLO)
                         delay(5000)
                         continue
                     }
@@ -187,6 +189,7 @@ class PushService : Service() {
                 delay(60)
             } catch (e: Exception) {
                 Logs.w("app", "loop exception: ${e.message}")
+                ble.send(BlePusher.HELLO)
                 state = "异常：${e.message}"
                 updateNotification(state)
                 delay(2000)

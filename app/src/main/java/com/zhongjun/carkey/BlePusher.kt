@@ -34,6 +34,12 @@ class BlePusher(
     companion object {
         private const val TAG = "CarKeyApp.Ble"
         const val DEVICE_NAME = "CarKeyLink"
+
+        /** BLE 一就绪就先发一条占位 D:：让 ESP32 立刻把这条链路记成“屏幕链路”
+            （否则 8 秒内没写 D: 会被当成陌生设备踢掉），同时让圆屏从黑屏亮起。
+            ADB 没连上时也靠它每 5 秒续命。 */
+        const val HELLO = "D:speed=-,power=-,gear=-,doors=0,trunk=0,frunk=0," +
+            "lights=0,turn=0,lock=-,pwr=-,soc=-,v12=-"
         val SVC: UUID = UUID.fromString("4259C001-4155-544F-E0A9-E50E24DCCA9E")
         val CHR: UUID = UUID.fromString("4259C002-4155-544F-E0A9-E50E24DCCA9E")
 
@@ -235,6 +241,7 @@ class BlePusher(
             directFails = 0
             runCatching { g.requestMtu(247) }
             onState("就绪（${wantMac}）")
+            send(HELLO)
             /* 鉴权放到后台探测，不挡车况：读到空才发起配对，配对期间照常推送。 */
             val asked = runCatching { g.readCharacteristic(c) }.getOrDefault(false)
             if (!asked) requestBond(g)
