@@ -54,6 +54,7 @@ class BlePusher(
     private var writeSentMs = 0L
     private var lastDLogMs = 0L
     private var bondAsked = false
+    private var directFails = 0
 
     /** 服务和特征都拿到了，可以发数据 */
     @Volatile var isReady = false
@@ -129,12 +130,19 @@ class BlePusher(
     }
 
     private fun connect() {
-        val mac = wantMac ?: return
-        val dev = adapter?.getRemoteDevice(mac) ?: return
+        val mac = wantMac
+        if (mac.isNullOrBlank()) { scan(); return }
+        val dev = runCatching { adapter?.getRemoteDevice(mac) }.getOrNull()
+        if (dev == null) { main.postDelayed({ if (!closed) scan() }, 2000); return }
         onState("连接 $mac …")
         gatt?.close()
         isReady = false
-        gatt = dev.connectGatt(ctx, false, cb, 2 /* TRANSPORT_LE */)
+        runCatching { gatt = dev.connectGatt(ctx, false, cb, 2 /* TRANSPORT_LE */) }
+            .onFailure {
+                Logs.w("ble", "connectGatt fail: ${it.message} -> scan")
+                gatt = null
+                main.postDelayed({ if (!closed) scan() }, 2000)
+            }
     }
 
     private fun scan() {
@@ -162,6 +170,7 @@ class BlePusher(
             Log.i(TAG, "found ${result.device?.name} $mac ${result.rssi}")
             stopScan()
             wantMac = mac.uppercase()
+            directFails = 0
             main.post { connect() }
         }
 
@@ -175,27 +184,15 @@ class BlePusher(
     private fun requestBond(g: BluetoothGatt) {
         if (bondAsked) return
         bondAsked = true
-        val d = g.device
-        if (d == null) {
-            isReady = true
-            return
-        }
+        val d = g.device ?: return
         if (d.bondState == BluetoothDevice.BOND_BONDED) {
-            isReady = true
-            onState("就绪（已配对）")
+            Logs.w("ble", "already bonded")
             return
         }
-        onState("等待配对：在 CarKey 屏上点允许…")
-        val ok = runCatching { d.createBond() }.getOrDefault(false)
-        Logs.w("ble", "createBond=$ok state=${d.bondState}")
+        Logs.w("ble", "request bond for car-app auth")
+        runCatching { d.createBond() }
         main.postDelayed({
-            if (!isReady) {
-                isReady = true
-                onState(
-                    if (d.bondState == BluetoothDevice.BOND_BONDED) "就绪（配对成功）"
-                    else "就绪（配对未确认）"
-                )
-            }
+            Logs.w("ble", "bond state after 12s: ${d.bondState}")
         }, 12000L)
     }
 
@@ -207,13 +204,21 @@ class BlePusher(
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 isReady = false
-                bondAsked = false
                 chr = null
                 writeBusy = false
                 queue.clear()
                 onState("已断开")
                 runCatching { g.close() }
-                if (!closed) main.postDelayed({ connect() }, 3000)
+                if (!closed) {
+                    directFails++
+                    /* 直连连续失败 3 次就退回扫描：钥匙端连着手机时广播可能被
+                       控制器静默停掉，靠已知 MAC 直连会一直 133。 */
+                    main.postDelayed({
+                        if (!closed) {
+                            if (directFails >= 3) { directFails = 0; scan() } else connect()
+                        }
+                    }, 3000)
+                }
             }
         }
 
@@ -226,11 +231,11 @@ class BlePusher(
                 return
             }
             chr = c
-            isReady = false
+            isReady = true
+            directFails = 0
             runCatching { g.requestMtu(247) }
-            /* 和官方车机端一样：先读一次配置特征探测链路是否已加密。
-               读到空 = 未加密 → 发起 BLE 配对；读得到 = 已授权 → 直接就绪。 */
-            onState("已连接，检查授权…")
+            onState("就绪（${wantMac}）")
+            /* 鉴权放到后台探测，不挡车况：读到空才发起配对，配对期间照常推送。 */
             val asked = runCatching { g.readCharacteristic(c) }.getOrDefault(false)
             if (!asked) requestBond(g)
         }
@@ -242,10 +247,7 @@ class BlePusher(
         ) {
             val v = runCatching { c.value }.getOrNull()
             if (status == 0 && v != null && v.isNotEmpty()) {
-                isReady = true
                 Logs.w("ble", "config read ok len=${v.size} -> encrypted")
-                onState("就绪（已加密）")
-                runCatching { g.requestMtu(247) }
             } else {
                 Logs.w("ble", "config read empty status=$status -> bond")
                 requestBond(g)
