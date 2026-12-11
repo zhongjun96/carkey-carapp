@@ -1,6 +1,9 @@
 package com.zhongjun.carkey
 
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
@@ -120,6 +123,28 @@ object Updater {
             "am start -n com.zhongjun.carkey/.MainActivity' >/dev/null 2>&1 &"
         Logs.w(TAG, "silent install: $cmd")
         return runCatching { adb.exec(cmd) != null }.getOrElse { false }
+    }
+
+    /**
+     * ADB 不可用时的兜底：直接调系统安装器（官方安装界面），不引导用户去网站。
+     * 用自定义 ContentProvider 把 update.apk 以 content:// 交给安装器。
+     */
+    fun installWithSystem(ctx: Context, apk: File): Boolean {
+        return runCatching {
+            val uri: Uri = UpdateApkProvider.uriFor(ctx, apk)
+            val i = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("update.apk", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(i)
+            Logs.w(TAG, "system installer opened: $uri")
+            true
+        }.getOrElse {
+            Logs.w(TAG, "system installer failed: ${it.message}")
+            false
+        }
     }
 
     private fun md5Of(f: File): String {

@@ -58,6 +58,11 @@
             android:name=".KeepAliveJob"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <provider
+            android:name=".UpdateApkProvider"
+            android:authorities="${applicationId}.updatefile"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <service
             android:name=".PushService"
             android:exported="false"

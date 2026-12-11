@@ -322,13 +322,29 @@ class MainActivity : Activity() {
                 }
                 if (Updater.installSilently(file)) {
                     versionView.text = "安装中，完成后会自动重启…"
+                    /* 兜底：ADB 命令发出去但没装成（进程没被替换）时，25 秒后改走系统安装器 */
+                    val before = runCatching {
+                        val pi = packageManager.getPackageInfo(packageName, 0)
+                        if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+                    }.getOrDefault(-1L)
+                    main.postDelayed({
+                        val now = runCatching {
+                            val pi = packageManager.getPackageInfo(packageName, 0)
+                            if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+                        }.getOrDefault(before)
+                        if (now == before) {
+                            versionView.text = "ADB 安装未完成，正在调起系统安装器…"
+                            if (!Updater.installWithSystem(this@MainActivity, file)) {
+                                versionView.text = "无法调起系统安装器，请检查「安装未知应用」权限"
+                            }
+                        }
+                    }, 25000L)
                 } else {
-                    versionView.text = "ADB 未连接，无法自动安装"
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("请手动安装")
-                        .setMessage("ADB 没连上，没法静默安装。\n\n用浏览器打开下面的地址下载安装：\n${info.url}")
-                        .setPositiveButton("知道了", null)
-                        .show()
+                    /* 用户口径：ADB 装不了就直接调官方安装器，不要再弹窗让人去网站下载 */
+                    versionView.text = "ADB 未连接，正在调起系统安装器…"
+                    if (!Updater.installWithSystem(this, file)) {
+                        versionView.text = "无法调起系统安装器，请检查「安装未知应用」权限"
+                    }
                 }
             }
         }
