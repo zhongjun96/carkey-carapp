@@ -7,8 +7,6 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -136,14 +134,9 @@ class MainActivity : Activity() {
             text = "自启动设置"
             setOnClickListener { openAutoStartSettings() }
         }
-        val plusBtn = Button(this).apply {
-            text = "DiLink+ 启动"
-            setOnClickListener { copyDiplusCommand() }
-        }
         btnRow.addView(scanBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(uploadBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(autoBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        btnRow.addView(plusBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(btnRow)
 
         status = TextView(this).apply {
@@ -272,7 +265,7 @@ class MainActivity : Activity() {
                 Logs.w("app", "opened autostart page: $c")
                 Toast.makeText(
                     this,
-                    "列表里找到「CarKey 车机端」，开关要关掉（OFF=允许自启动，这是禁止启动黑名单）",
+                    "列表里找到「CarKey 车机端」，设为允许自启动（若页面是「禁止自启动」黑名单，则把开关关掉）",
                     Toast.LENGTH_LONG
                 ).show()
                 return
@@ -287,20 +280,7 @@ class MainActivity : Activity() {
         }
         Toast.makeText(
             this,
-            "没找到 DiLink 自启页。请用「DiLink+ 启动」复制命令，加到 DiLink+ → Predefined → Startup tasks",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    /** BYDMate 同款兜底：把 DiLink+ 启动命令复制到剪贴板。 */
-    private fun copyDiplusCommand() {
-        val cmd = "打开应用$packageName"
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("carkey-start", cmd))
-        Logs.w("app", "diplus command copied: $cmd")
-        Toast.makeText(
-            this,
-            "已复制：$cmd\n去 DiLink+ → Predefined → Startup tasks 添加",
+            "没找到 DiLink 自启页。请到系统设置 → 应用 → CarKey 车机端 里允许自启动/后台运行",
             Toast.LENGTH_LONG
         ).show()
     }
